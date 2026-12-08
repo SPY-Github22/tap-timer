@@ -109,7 +109,7 @@ fun MainScreen(
                     PermissionCard(
                         icon = Icons.Outlined.Layers,
                         title = "Allow Display Over Other Apps",
-                        description = "Required so the small floating dot and circular timer can appear over any app.",
+                        description = "Required so the invisible edge hotzone and circular timer can appear over any app.",
                         buttonLabel = "Grant Overlay Access",
                         onClick = onRequestOverlayPermission
                     )
@@ -179,7 +179,7 @@ fun MainScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Enable the overlay, then double-tap the floating dot to start and double-tap again to stop & save.",
+                                text = "Enable the overlay, then double-tap the right screen edge to start and double-tap the center circle to stop & save.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -303,7 +303,7 @@ private fun OverlayControlCard(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Double-tap the floating dot to start counting up with a chime. Double-tap the circle to stop, shrink away, and record.",
+                text = "Double-tap the invisible right screen edge to pop up the centered circular timer with a chime. Double-tap the circle to stop, shrink away, and record.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -328,7 +328,7 @@ private fun OverlayControlCard(
 
                 if (overlayRunning && !returnToDotAfterStop) {
                     FilledTonalButton(onClick = onShowDot) {
-                        Text("Show Dot")
+                        Text("Arm Edge")
                     }
                 }
             }
@@ -343,8 +343,8 @@ private fun OverlayControlCard(
             )
 
             SettingSwitchRow(
-                title = "Keep dot ready after stop",
-                subtitle = "Return to small floating dot after shrinking",
+                title = "Keep edge ready after stop",
+                subtitle = "Re-arm the invisible right-edge hotzone after shrinking",
                 checked = returnToDotAfterStop,
                 onCheckedChange = onToggleReturnToDot
             )

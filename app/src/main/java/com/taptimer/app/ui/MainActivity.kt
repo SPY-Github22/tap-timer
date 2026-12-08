@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
                             OverlayService.stop(this)
                         }
                     },
-                    onShowDot = { OverlayService.showDot(this) },
+                    onShowDot = { OverlayService.armEdge(this) },
                     onToggleHaptics = viewModel::setHapticsEnabled,
                     onToggleReturnToDot = viewModel::setReturnToDotAfterStop,
                     onUpdateLabel = viewModel::updateLabel,

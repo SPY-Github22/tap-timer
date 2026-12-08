@@ -30,7 +30,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Foreground service hosting the floating double-tap circular timer overlay.
+ * Foreground service hosting the invisible right-edge double-tap hotzone and circular timer overlay.
  */
 class OverlayService : Service() {
 
@@ -78,9 +78,10 @@ class OverlayService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_SHOW_DOT -> {
+            ACTION_ARM_EDGE -> {
                 if (!isTimerRunning) {
-                    overlayView?.showIdleDot()
+                    positionEdgeParams()
+                    overlayView?.enterInvisibleEdgeMode()
                 }
             }
         }
@@ -107,39 +108,38 @@ class OverlayService : Service() {
             context = this,
             onDoubleTap = ::handleDoubleTap,
             onDragDelta = ::handleDragDelta,
-            onSizeChangedForWindow = ::updateOverlaySize
+            onWindowSizeChanged = ::updateOverlaySize
         )
 
         val metrics = resources.displayMetrics
-        val initialSize = view.idleSizePx
         val params = WindowManager.LayoutParams(
-            initialSize,
-            initialSize,
+            view.edgeWidthPx,
+            view.edgeHeightPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = metrics.widthPixels - initialSize - (20f * metrics.density).toInt()
-            y = (metrics.heightPixels * 0.35f).toInt()
+            x = (metrics.widthPixels - view.edgeWidthPx).coerceAtLeast(0)
+            y = ((metrics.heightPixels - view.edgeHeightPx) / 2).coerceAtLeast(0)
         }
 
         layoutParams = params
         overlayView = view
         windowManager.addView(view, params)
-        view.showIdleDot()
+        view.enterInvisibleEdgeMode()
     }
 
-    private fun handleDoubleTap() {
+    private fun handleDoubleTap(tapRawY: Float) {
         if (isTimerRunning) {
             stopAndRecordTimer()
         } else {
-            startTimer()
+            startTimer(tapRawY)
         }
     }
 
-    private fun startTimer() {
+    private fun startTimer(tapRawY: Float) {
         val app = application as TapTimerApp
         isTimerRunning = true
         startedAtWallMillis = System.currentTimeMillis()
@@ -147,6 +147,8 @@ class OverlayService : Service() {
 
         chimePlayer.playStartChime()
         chimePlayer.triggerHaptic(app.preferences.hapticsEnabled.value)
+
+        positionRunningTimerCentered()
         overlayView?.startRunningMode()
 
         tickerJob?.cancel()
@@ -169,7 +171,7 @@ class OverlayService : Service() {
         val recordedStart = startedAtWallMillis
 
         chimePlayer.triggerHaptic(app.preferences.hapticsEnabled.value)
-        overlayView?.shrinkAndDismiss(returnToDot = app.preferences.returnToDotAfterStop.value)
+        overlayView?.shrinkAndDismiss(keepEdgeArmed = app.preferences.returnToDotAfterStop.value)
 
         serviceScope.launch(Dispatchers.IO) {
             app.repository.recordSession(
@@ -177,6 +179,30 @@ class OverlayService : Service() {
                 durationMillis = durationMillis
             )
         }
+    }
+
+    private fun positionEdgeParams() {
+        val params = layoutParams ?: return
+        val view = overlayView ?: return
+        val metrics = resources.displayMetrics
+        params.width = view.edgeWidthPx
+        params.height = view.edgeHeightPx
+        params.x = (metrics.widthPixels - view.edgeWidthPx).coerceAtLeast(0)
+        params.y = ((metrics.heightPixels - view.edgeHeightPx) / 2).coerceAtLeast(0)
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    private fun positionRunningTimerCentered() {
+        val params = layoutParams ?: return
+        val view = overlayView ?: return
+        val metrics = resources.displayMetrics
+        val size = view.runningSizePx
+
+        params.width = size
+        params.height = size
+        params.x = ((metrics.widthPixels - size) / 2).coerceAtLeast(0)
+        params.y = ((metrics.heightPixels - size) / 2).coerceAtLeast(0)
+        runCatching { windowManager.updateViewLayout(view, params) }
     }
 
     private fun handleDragDelta(dx: Int, dy: Int) {
@@ -191,21 +217,22 @@ class OverlayService : Service() {
         runCatching { windowManager.updateViewLayout(view, params) }
     }
 
-    private fun updateOverlaySize(newSizePx: Int) {
+    private fun updateOverlaySize(newWidthPx: Int, newHeightPx: Int) {
         val params = layoutParams ?: return
         val view = overlayView ?: return
-        if (params.width == newSizePx && params.height == newSizePx) return
-
-        val oldSize = params.width
-        val delta = (newSizePx - oldSize) / 2
         val metrics = resources.displayMetrics
-        val maxX = (metrics.widthPixels - newSizePx).coerceAtLeast(0)
-        val maxY = (metrics.heightPixels - newSizePx).coerceAtLeast(0)
+        if (newWidthPx == view.edgeWidthPx && newHeightPx == view.edgeHeightPx) {
+            positionEdgeParams()
+            return
+        }
 
-        params.width = newSizePx
-        params.height = newSizePx
-        params.x = (params.x - delta).coerceIn(0, maxX)
-        params.y = (params.y - delta).coerceIn(0, maxY)
+        if (params.width == newWidthPx && params.height == newHeightPx) return
+        val maxX = (metrics.widthPixels - newWidthPx).coerceAtLeast(0)
+        val maxY = (metrics.heightPixels - newHeightPx).coerceAtLeast(0)
+        params.width = newWidthPx
+        params.height = newHeightPx
+        params.x = params.x.coerceIn(0, maxX)
+        params.y = params.y.coerceIn(0, maxY)
         runCatching { windowManager.updateViewLayout(view, params) }
     }
 
@@ -230,10 +257,10 @@ class OverlayService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val showDotIntent = PendingIntent.getService(
+        val armEdgeIntent = PendingIntent.getService(
             this,
             1,
-            Intent(this, OverlayService::class.java).apply { action = ACTION_SHOW_DOT },
+            Intent(this, OverlayService::class.java).apply { action = ACTION_ARM_EDGE },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -250,7 +277,7 @@ class OverlayService : Service() {
             .setContentText(getString(R.string.overlay_notification_text))
             .setContentIntent(openAppIntent)
             .setOngoing(true)
-            .addAction(0, getString(R.string.overlay_action_show_dot), showDotIntent)
+            .addAction(0, getString(R.string.overlay_action_arm_edge), armEdgeIntent)
             .addAction(0, getString(R.string.overlay_action_stop_service), stopServiceIntent)
             .build()
     }
@@ -259,7 +286,7 @@ class OverlayService : Service() {
         private const val CHANNEL_ID = "tap_timer_overlay"
         private const val NOTIFICATION_ID = 1001
         const val ACTION_STOP_SERVICE = "com.taptimer.app.action.STOP_OVERLAY"
-        const val ACTION_SHOW_DOT = "com.taptimer.app.action.SHOW_DOT"
+        const val ACTION_ARM_EDGE = "com.taptimer.app.action.ARM_EDGE"
 
         fun start(context: Context) {
             val intent = Intent(context, OverlayService::class.java)
@@ -271,9 +298,9 @@ class OverlayService : Service() {
             context.stopService(intent)
         }
 
-        fun showDot(context: Context) {
+        fun armEdge(context: Context) {
             val intent = Intent(context, OverlayService::class.java).apply {
-                action = ACTION_SHOW_DOT
+                action = ACTION_ARM_EDGE
             }
             context.startForegroundService(intent)
         }

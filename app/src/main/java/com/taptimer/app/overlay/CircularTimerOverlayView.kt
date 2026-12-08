@@ -21,29 +21,30 @@ import kotlin.math.abs
 
 /**
  * Custom floating View supporting:
- * - Idle mode: compact translucent draggable dot
- * - Running mode: circular timer with rotating arc and MM:SS text
+ * - Idle edge mode: completely invisible thin edge hotzone that listens for double-tap
+ * - Running mode: visible circular timer with rotating arc and MM:SS text
  * - Stop transition: shrink-and-fade animation
  */
 @SuppressLint("ViewConstructor")
 class CircularTimerOverlayView(
     context: Context,
-    private val onDoubleTap: () -> Unit,
+    private val onDoubleTap: (tapRawY: Float) -> Unit,
     private val onDragDelta: (dx: Int, dy: Int) -> Unit,
-    private val onSizeChangedForWindow: (sizePx: Int) -> Unit
+    private val onWindowSizeChanged: (widthPx: Int, heightPx: Int) -> Unit
 ) : View(context) {
 
     enum class Mode {
-        IDLE_DOT,
+        IDLE_EDGE,
         RUNNING,
         SHRINKING
     }
 
     private val density = resources.displayMetrics.density
-    val idleSizePx: Int = (38f * density).toInt()
-    val runningSizePx: Int = (88f * density).toInt()
+    val edgeWidthPx: Int = (28f * density).toInt()
+    val edgeHeightPx: Int = (240f * density).toInt()
+    val runningSizePx: Int = (160f * density).toInt()
 
-    private var mode: Mode = Mode.IDLE_DOT
+    private var mode: Mode = Mode.IDLE_EDGE
     private var formattedTime: String = "00:00"
     private var ringAngleDeg: Float = 0f
     private var pulseFraction: Float = 0f
@@ -57,36 +58,25 @@ class CircularTimerOverlayView(
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(225, 15, 23, 42) // #E10F172A
-    }
-
-    private val idleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f * density
-        color = Color.argb(190, 56, 189, 248) // #BE38BDF8
-    }
-
-    private val idleCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.argb(220, 56, 189, 248)
+        color = Color.argb(232, 15, 23, 42)
     }
 
     private val trackRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 4f * density
+        strokeWidth = 6f * density
         color = Color.argb(60, 148, 163, 184)
     }
 
     private val activeArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 4.5f * density
+        strokeWidth = 6.5f * density
         strokeCap = Paint.Cap.ROUND
         color = Color.rgb(56, 189, 248) // #38BDF8
     }
 
     private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2f * density
+        strokeWidth = 2.5f * density
         color = Color.argb(90, 56, 189, 248)
     }
 
@@ -94,7 +84,7 @@ class CircularTimerOverlayView(
         color = Color.rgb(248, 250, 252)
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        textSize = 17f * density
+        textSize = 32f * density
     }
 
     private val arcBounds = RectF()
@@ -117,7 +107,7 @@ class CircularTimerOverlayView(
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (mode != Mode.SHRINKING) {
-                    onDoubleTap()
+                    onDoubleTap(e.rawY)
                 }
                 return true
             }
@@ -125,29 +115,24 @@ class CircularTimerOverlayView(
     )
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val targetSize = if (mode == Mode.IDLE_DOT) idleSizePx else runningSizePx
-        setMeasuredDimension(targetSize, targetSize)
+        if (mode == Mode.IDLE_EDGE) {
+            setMeasuredDimension(edgeWidthPx, edgeHeightPx)
+        } else {
+            setMeasuredDimension(runningSizePx, runningSizePx)
+        }
     }
 
-    fun showIdleDot() {
+    fun enterInvisibleEdgeMode() {
         ringAnimator.cancel()
         animate().cancel()
-        mode = Mode.IDLE_DOT
+        mode = Mode.IDLE_EDGE
         formattedTime = "00:00"
         visibility = VISIBLE
-        scaleX = 0.7f
-        scaleY = 0.7f
-        alpha = 0f
-        onSizeChangedForWindow(idleSizePx)
+        scaleX = 1f
+        scaleY = 1f
+        alpha = 1f
+        onWindowSizeChanged(edgeWidthPx, edgeHeightPx)
         requestLayout()
-        animate()
-            .scaleX(1f)
-            .scaleY(1f)
-            .alpha(1f)
-            .setDuration(200L)
-            .setInterpolator(OvershootInterpolator(1.2f))
-            .setListener(null)
-            .start()
         invalidate()
     }
 
@@ -156,10 +141,10 @@ class CircularTimerOverlayView(
         mode = Mode.RUNNING
         formattedTime = "00:00"
         visibility = VISIBLE
-        scaleX = 0.55f
-        scaleY = 0.55f
+        scaleX = 0.5f
+        scaleY = 0.5f
         alpha = 0.85f
-        onSizeChangedForWindow(runningSizePx)
+        onWindowSizeChanged(runningSizePx, runningSizePx)
         requestLayout()
         animate()
             .scaleX(1f)
@@ -179,12 +164,12 @@ class CircularTimerOverlayView(
         val next = TimeFormatters.formatElapsed(elapsedMillis)
         if (next != formattedTime) {
             formattedTime = next
-            textPaint.textSize = if (next.length > 5) 13.5f * density else 17f * density
+            textPaint.textSize = if (next.length > 5) 24f * density else 32f * density
             invalidate()
         }
     }
 
-    fun shrinkAndDismiss(returnToDot: Boolean) {
+    fun shrinkAndDismiss(keepEdgeArmed: Boolean) {
         ringAnimator.cancel()
         animate().cancel()
         mode = Mode.SHRINKING
@@ -196,8 +181,8 @@ class CircularTimerOverlayView(
             .setInterpolator(AccelerateInterpolator())
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    if (returnToDot) {
-                        showIdleDot()
+                    if (keepEdgeArmed) {
+                        enterInvisibleEdgeMode()
                     } else {
                         visibility = GONE
                     }
@@ -208,28 +193,21 @@ class CircularTimerOverlayView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val cx = width / 2f
-        val cy = height / 2f
-
-        if (mode == Mode.IDLE_DOT) {
-            val radius = (minOf(width, height) / 2f) - (2.5f * density)
-            bgPaint.color = Color.argb(190, 15, 23, 42)
-            canvas.drawCircle(cx, cy, radius, bgPaint)
-            canvas.drawCircle(cx, cy, radius, idleBorderPaint)
-            canvas.drawCircle(cx, cy, 4.5f * density, idleCorePaint)
+        if (mode == Mode.IDLE_EDGE) {
+            // Completely invisible hotzone
             return
         }
 
-        // Running or shrinking circular timer
+        val cx = width / 2f
+        val cy = height / 2f
         val outerRadius = (minOf(width, height) / 2f) - (4f * density)
-        bgPaint.color = Color.argb(232, 15, 23, 42)
         canvas.drawCircle(cx, cy, outerRadius, bgPaint)
 
         val pulseRadius = outerRadius - (1f * density) + (pulseFraction * 2.5f * density)
         pulsePaint.alpha = ((1f - pulseFraction) * 90).toInt().coerceIn(0, 90)
         canvas.drawCircle(cx, cy, pulseRadius, pulsePaint)
 
-        val ringInset = 7f * density
+        val ringInset = 11f * density
         arcBounds.set(ringInset, ringInset, width - ringInset, height - ringInset)
         canvas.drawOval(arcBounds, trackRingPaint)
         canvas.drawArc(arcBounds, ringAngleDeg - 90f, 110f, false, activeArcPaint)
@@ -241,6 +219,10 @@ class CircularTimerOverlayView(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         gestureDetector.onTouchEvent(event)
+
+        if (mode == Mode.IDLE_EDGE) {
+            return true
+        }
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
