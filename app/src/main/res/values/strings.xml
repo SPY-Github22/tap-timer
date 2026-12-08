@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Tap Timer</string>
+    <string name="overlay_channel_name">Floating Timer Overlay</string>
+    <string name="overlay_channel_description">Keeps the double-tap floating timer ready over other apps.</string>
+    <string name="overlay_notification_title">Tap Timer active</string>
+    <string name="overlay_notification_text">Double-tap the floating dot to start or stop a timer.</string>
+    <string name="overlay_action_stop_service">Turn Off</string>
+    <string name="overlay_action_show_dot">Show Dot</string>
+</resources>
